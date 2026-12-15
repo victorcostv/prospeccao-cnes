@@ -68,15 +68,24 @@ Na pasta da ferramenta em Python (a que tem `cache_cnes` e `banco_prc`), com o
 repositório clonado ao lado:
 
 ```
-py montar_dados.py --origem . --destino ..\prospeccao-cnes\dados --sem-prc --nomes-cnes
+py ..\prospeccao-cnes\scripts\montar_dados.py --origem . --destino ..\prospeccao-cnes\dados --sem-prc --nomes-cnes
 ```
 
 - Usa os arquivos que a ferramenta já baixa para `cache_cnes` (abra o Mapa da
   ferramenta em Python num estado para ela baixar o mês novo).
 - `--nomes-cnes` consulta o nome das unidades no CNES (uma consulta por
   município) e o site passa a mostrar os nomes no lugar dos códigos.
-- `--sem-prc` deixa o banco da PRC como está (ele se atualiza pelo site).
-- Depois, `git add dados && git commit -m "CNES do mês" && git push`.
+- `--sem-prc` deixa o banco da PRC como está (ele se atualiza pelo site). Com
+  ele, o script só usa o Python padrão; sem ele, precisa do pacote
+  `cryptography` para cifrar o banco.
+- Depois, na pasta do repositório: `git add dados && git commit -m "CNES do mês" && git push`.
+
+## PNCP
+
+A tela de credenciados consulta o PNCP direto do navegador, com as mesmas
+consultas do `pncp.py`. Escolher cidades deixa a busca rápida. O estado inteiro
+pode levar vários minutos: os órgãos grandes têm centenas de contratos e o PNCP
+demora a responder a cada página — é a mesma espera da ferramenta em Python.
 
 ## Arquivos
 
