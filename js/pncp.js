@@ -40,20 +40,46 @@ const LIMITE_CONSULTAS_RECEITA = 300;
 // esperar. Por isso as esperas aqui são mais longas que as do Python.
 const ESPERAS = [1500, 4000, 8000, 15000];
 
+// As listas do PNCP (processos e contratos) levam de 20 a 60 segundos por
+// página nos órgãos grandes. Com 40 s, metade das páginas era cortada perto
+// do fim e pedida de novo; com 90 s quase todas chegam na primeira vez.
+const TEMPO_LISTA = 90000;
+
+// No máximo MAX_WORKERS consultas ao PNCP ao mesmo tempo, somando todas as
+// partes da busca (o mesmo limite do Python, por ser servidor público). As
+// páginas de um mesmo órgão podem ir juntas, dentro desse limite.
+let pncpEmVoo = 0;
+const pncpFila = [];
+function pegarVaga() {
+  if (pncpEmVoo < MAX_WORKERS) { pncpEmVoo++; return Promise.resolve(); }
+  return new Promise((ok) => pncpFila.push(ok));
+}
+function soltarVaga() {
+  const proximo = pncpFila.shift();
+  if (proximo) proximo(); else pncpEmVoo--;
+}
+
 async function get(url, { tentativas = 5, tempo = 40000 } = {}) {
+  const limitar = url.startsWith("https://pncp.gov.br/");
+  let estouros = 0;
   for (let t = 0; t < tentativas; t++) {
     const ctrl = new AbortController();
-    const relogio = setTimeout(() => ctrl.abort(), tempo);
+    let expirou = false;
+    if (limitar) await pegarVaga();
+    const relogio = setTimeout(() => { expirou = true; ctrl.abort(); }, tempo);
     try {
       const r = await fetch(url, { headers: { Accept: "application/json" }, signal: ctrl.signal });
-      clearTimeout(relogio);
       if (r.status === 200) {
         try { return [await r.json(), 200]; } catch { return [null, -2]; }
       }
       if (![429, 500, 502, 503, 504].includes(r.status) || t === tentativas - 1) return [null, r.status];
     } catch {
+      // Duas vezes sem resposta no tempo todo: o servidor travou nessa consulta.
+      if (expirou) estouros++;
+      if (t === tentativas - 1 || estouros >= 2) return [null, -1];
+    } finally {
       clearTimeout(relogio);
-      if (t === tentativas - 1) return [null, -1];
+      if (limitar) soltarVaga();
     }
     await espera(ESPERAS[Math.min(t, ESPERAS.length - 1)] * (0.8 + Math.random() * 0.4));
   }
@@ -87,26 +113,31 @@ function janelas(inicio, fim, dias = null) {
   return lista;
 }
 
+/** Lê todas as páginas de uma lista do PNCP. A primeira diz quantas são; as
+ *  outras vão em paralelo (dentro do limite de consultas simultâneas). Uma
+ *  página que falha deixa o resultado "parcial", com o que as outras trouxeram. */
 async function paginar(caminho, params) {
   for (const tamanho of [TAMANHO_PAGINA, null]) {
-    const itens = [];
-    let pagina = 1;
-    while (true) {
-      const consulta = { ...params, pagina };
-      if (tamanho) consulta.tamanhoPagina = tamanho;
-      const [dados, codigo] = await get(consultaUrl(caminho, consulta));
-      if (codigo === 204) return [itens, "ok", codigo];
-      if (!dados || typeof dados !== "object" || Array.isArray(dados)) {
-        if (pagina === 1 && codigo === 400 && tamanho) break;
-        return [itens, pagina === 1 ? "erro" : "parcial", codigo];
-      }
-      const lista = dados.data || [];
-      itens.push(...lista);
-      const total = Number(dados.totalPaginas || 1);
-      if (pagina >= total || !lista.length) return [itens, "ok", 200];
-      if (pagina >= LIMITE_PAGINAS) return [itens, "parcial", 200];
-      pagina++;
+    const pedir = (pagina) => get(consultaUrl(caminho, tamanho ? { ...params, pagina, tamanhoPagina: tamanho } : { ...params, pagina }), { tempo: TEMPO_LISTA });
+    const [dados, codigo] = await pedir(1);
+    if (codigo === 204) return [[], "ok", codigo];
+    if (!dados || typeof dados !== "object" || Array.isArray(dados)) {
+      if (codigo === 400 && tamanho) continue;
+      return [[], "erro", codigo];
     }
+    const itens = [...(dados.data || [])];
+    const total = Number(dados.totalPaginas || 1);
+    if (total <= 1 || !itens.length) return [itens, "ok", 200];
+    const ultima = Math.min(total, LIMITE_PAGINAS);
+    const outras = await emParalelo(Array.from({ length: ultima - 1 }, (_, i) => i + 2), MAX_WORKERS, pedir);
+    let parcial = total > LIMITE_PAGINAS;
+    for (const resposta of outras) {
+      const [d, c] = Array.isArray(resposta) ? resposta : [null, -1];
+      if (c === 204) continue;
+      if (!d || typeof d !== "object" || Array.isArray(d)) { parcial = true; continue; }
+      itens.push(...(d.data || []));
+    }
+    return [itens, parcial ? "parcial" : "ok", 200];
   }
   return [[], "erro", 400];
 }
