@@ -34,7 +34,13 @@ const LIMITE_CONSULTAS_RECEITA = 300;
 
 // --- rede --------------------------------------------------------------------
 
-async function get(url, { tentativas = 3, tempo = 40000 } = {}) {
+// Esperas entre as tentativas. O PNCP oscila e, quando está sobrecarregado,
+// responde erro sem a permissão de acesso do navegador (CORS): para o
+// navegador isso parece "falha de rede", sem dizer o código nem quanto
+// esperar. Por isso as esperas aqui são mais longas que as do Python.
+const ESPERAS = [1500, 4000, 8000, 15000];
+
+async function get(url, { tentativas = 5, tempo = 40000 } = {}) {
   for (let t = 0; t < tentativas; t++) {
     const ctrl = new AbortController();
     const relogio = setTimeout(() => ctrl.abort(), tempo);
@@ -49,7 +55,7 @@ async function get(url, { tentativas = 3, tempo = 40000 } = {}) {
       clearTimeout(relogio);
       if (t === tentativas - 1) return [null, -1];
     }
-    await espera(800 * 2 ** t);
+    await espera(ESPERAS[Math.min(t, ESPERAS.length - 1)] * (0.8 + Math.random() * 0.4));
   }
   return [null, -1];
 }
@@ -241,7 +247,7 @@ async function credenciadosPorResultado(p) {
   const base = `${URL_INTEGRACAO}/orgaos/${p.orgao_cnpj}/compras/${p.ano}/${p.sequencial}/itens`;
   const itens = [];
   for (let pagina = 1; pagina < 5; pagina++) {
-    const [dados, codigo] = await get(consultaUrl(base, { pagina, tamanhoPagina: 50 }), { tentativas: 1, tempo: 25000 });
+    const [dados, codigo] = await get(consultaUrl(base, { pagina, tamanhoPagina: 50 }), { tentativas: 2, tempo: 25000 });
     if (!Array.isArray(dados)) {
       if (pagina === 1) return { achados: [], respondeu: codigo === 204 || codigo === 404 };
       break;
@@ -252,7 +258,7 @@ async function credenciadosPorResultado(p) {
   const achados = [];
   for (const item of itens) {
     if (!item || typeof item !== "object" || !item.temResultado) continue;
-    const [resultados] = await get(`${base}/${item.numeroItem}/resultados`, { tentativas: 1, tempo: 25000 });
+    const [resultados] = await get(`${base}/${item.numeroItem}/resultados`, { tentativas: 2, tempo: 25000 });
     for (const r of Array.isArray(resultados) ? resultados : []) {
       const ni = soDigitos(r.niFornecedor);
       if (!ni.replace(/0/g, "")) continue;
