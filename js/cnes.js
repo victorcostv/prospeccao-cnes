@@ -60,9 +60,11 @@ async function getJson(caminho, { tentativas = 3, base } = {}) {
   let erro;
   for (let t = 0; t < tentativas; t++) {
     try {
-      const r = await fetch(urlNoProxy(caminho, base), { headers: { Accept: "application/json" } });
+      // Na nova tentativa, sem o cache do navegador: um erro guardado não volta.
+      const r = await fetch(urlNoProxy(caminho, base), { headers: { Accept: "application/json" }, cache: t ? "reload" : "default" });
       if (r.status === 200) return await r.json();
-      if (![429, 500, 502, 503, 504].includes(r.status)) return null;
+      // 520 a 524: o Cloudflare não conseguiu falar com o CNES a tempo.
+      if (![429, 500, 502, 503, 504, 520, 521, 522, 523, 524].includes(r.status)) return null;
       erro = new Error(`CNES respondeu ${r.status}`);
     } catch (e) { erro = e; }
     await new Promise((ok) => setTimeout(ok, 600 * (t + 1)));

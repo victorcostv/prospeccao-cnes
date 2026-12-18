@@ -29,7 +29,7 @@ export default {
     const cors = {
       "Access-Control-Allow-Origin": permitido,
       "Access-Control-Allow-Methods": "GET, OPTIONS",
-      "Access-Control-Allow-Headers": "Accept",
+      "Access-Control-Allow-Headers": "Accept, Cache-Control, Pragma",
       "Access-Control-Max-Age": "86400",
       "Vary": "Origin",
     };
@@ -46,14 +46,16 @@ export default {
         "Referer": "https://cnes.datasus.gov.br/",
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
       },
-      cf: { cacheTtl: 3600, cacheEverything: true },        // 1 hora de cache, como a ferramenta
+      // 1 hora de cache para o que deu certo, como a ferramenta; erro não fica guardado
+      cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": 3600, "404": 60, "500-599": -1 } },
     });
+    const deuCerto = resposta.status >= 200 && resposta.status < 300;
     return new Response(resposta.body, {
       status: resposta.status,
       headers: {
         ...cors,
         "Content-Type": resposta.headers.get("Content-Type") || "application/json; charset=utf-8",
-        "Cache-Control": "public, max-age=3600",
+        "Cache-Control": deuCerto ? "public, max-age=3600" : "no-store",
       },
     });
   },
