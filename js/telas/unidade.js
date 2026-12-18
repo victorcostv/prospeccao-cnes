@@ -8,7 +8,7 @@ import { h, limpar, numero, norm, UFS, NOME_DO_ESTADO, SIGLAS_UF, cmpTexto, form
 import { cartao, secao, legenda, aviso, colunas, carregando, Selecao, MultiSelecao, Caixa } from "../ui.js";
 import { cruzarComOSistema, SITUACOES, localizacao, unidadesPorEquipe, sugestaoPorEquipe, unidadesParecidas, sugestaoNoCnes } from "../banco.js";
 import { ctx } from "../contexto.js";
-import { municipios, codigoDoMunicipio, estadoTemFoto, indiceCnes } from "../dados.js";
+import { municipios, codigoDoMunicipio, estadoTemFoto, indiceCnes, municipioDaFoto } from "../dados.js";
 import { aoVivo, unidadesDoMunicipio, profissionaisDaUnidade, fichaDaUnidade, rotuloDaUnidade, NATUREZAS, URL_FICHA_CNES } from "../cnes.js";
 import { botoesDeBaixar, copiarParaWhatsapp, legendaDaBase, filtroDeGrupo, tabela } from "./comum.js";
 
@@ -175,6 +175,20 @@ export async function mostrarUnidade(raiz, est, soMedicos, nomePrc = "") {
     ctx.banco, nome || nomePrcCurto || `CNES ${est.cnes}`, { soMedicos, comHoras: vivo });
   const colsVisiveis = ctx.banco ? cols : cols.filter((c) => !["No nosso sistema", "Telefone", "Plantões com a PRC", "Onde fez plantão com a PRC", "Último plantão", "Ativo no cadastro"].includes(c));
   if (!vivo) for (const l of lista) { const p = profissionais.find((x) => norm(x.nome) === norm(l["Nome"])); if (p && !l["CRM"]) l["CRM"] = p.registro; }
+  else {
+    // Ao vivo o CNES não traz o CRM: vem da foto do DATASUS da cidade, pelo CNS.
+    const foto = await municipioDaFoto(String(est._cod_municipio || est.id || "").slice(0, 6)).catch(() => null);
+    if (foto && foto.pessoas.length) {
+      const crm = new Map();
+      for (const [, cns, registro] of foto.pessoas) if (cns && registro && !crm.has(cns)) crm.set(cns, registro);
+      for (const l of lista) {
+        if (l["CRM"]) continue;
+        const p = profissionais.find((x) => norm(x.nome) === norm(l["Nome"]));
+        const registro = p && (crm.get(p.cns) || crm.get(p.cnsMaster));
+        if (registro) l["CRM"] = registro;
+      }
+    }
+  }
 
   const c = cartao();
   const endereco = ["noLogradouro", "nuEndereco"].map((k) => String(ficha[k] || "").trim()).filter(Boolean).join(", ");
