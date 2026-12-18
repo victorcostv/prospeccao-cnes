@@ -10,6 +10,7 @@ import { ctx } from "./contexto.js";
 import { prefs, indiceCnes } from "./dados.js";
 import { abrirSozinho, fecharBanco, pacotePrc, repositorioDoSite } from "./acesso.js";
 import { proxyConfigurado, testarProxy, reiniciarTesteDoProxy, aoVivo } from "./cnes.js";
+import { carregarGuardados } from "./pf.js";
 import * as telaBanco from "./telas/banco.js";
 import * as telaMapa from "./telas/mapa.js";
 import * as telaCidade from "./telas/cidade.js";
@@ -136,13 +137,15 @@ async function iniciar() {
   });
   atualizarStatus();
   await Promise.all([pacotePrc(), indiceCnes()]);
+  await carregarGuardados();
   const abriu = await abrirSozinho();
   if (!abriu) await mostrarTela();
 
   const indice = await indiceCnes();
-  const estados = Object.entries(indice.estados).map(([s, e]) => `${s} ${e.competencia}`).join(", ");
+  const lista = (sob) => Object.entries(indice.estados).filter(([, e]) => Boolean(e.sobDemanda) === sob).map(([s, e]) => `${s} ${e.competencia}`).join(", ");
+  const trazidos = lista(true);
   document.getElementById("rodape").textContent =
-    `Dados públicos do CNES/DATASUS (foto no site: ${estados || "nenhuma"}${aoVivo() ? "; consultas ao vivo pelo proxy" : ""}), do PNCP, do IBGE e da Receita (BrasilAPI). O banco da PRC fica criptografado e só abre com a senha.`;
+    `Dados públicos do CNES/DATASUS (foto no site: ${lista(false) || "nenhuma"}${trazidos ? `; trazidos do DATASUS neste navegador: ${trazidos}` : ""}${aoVivo() ? "; consultas ao vivo pelo proxy" : ""}), do PNCP, do IBGE e da Receita (BrasilAPI). O banco da PRC fica criptografado e só abre com a senha.`;
 }
 
 iniciar();

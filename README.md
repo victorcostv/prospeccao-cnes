@@ -62,6 +62,14 @@ não libera o acesso de outros sites (CORS). Por isso há dois modos:
    topo dele, uns 3 minutos e grátis). Depois cole o endereço dele na engrenagem
    do site → *Testar e salvar*.
 
+   O mesmo proxy busca no FTP do DATASUS o arquivo mensal de profissionais
+   (`/pf/PFUFAAMM.dbc`). Assim, os estados que não vêm na foto abrem no Mapa na
+   hora: o navegador baixa o arquivo do estado (de 1 a 80 MB), lê num Web Worker
+   (`js/dbc.js` e `js/pf-montar.js`, a mesma leitura do `pncp.py`) e guarda o
+   resultado neste navegador (IndexedDB). Só baixa de novo quando sai um mês
+   mais novo (confere uma vez por semana). Depois de aberto no Mapa, o estado
+   vale também para as outras telas e para o cruzamento com o PNCP.
+
 ## Atualizar a foto do CNES (todo mês)
 
 Na pasta da ferramenta em Python (a que tem `cache_cnes` e `banco_prc`), com o
@@ -95,7 +103,8 @@ js/                         a ferramenta (módulos, sem dependências)
 js/telas/                   uma tela por arquivo
 dados/                      CNES (foto), municípios, mapas do IBGE, banco da PRC cifrado
 scripts/montar_dados.py     gera a pasta dados/ a partir da pasta da ferramenta em Python
-proxy/cloudflare-worker.js  o proxy opcional do CNES ao vivo
+proxy/cloudflare-worker.js  o proxy opcional: CNES ao vivo e o arquivo mensal do DATASUS (FTP)
+js/dbc.js, js/pf-*.js       leitura do arquivo do DATASUS no navegador (estados fora da foto)
 ```
 
 Bibliotecas de fora: só a [SheetJS](https://sheetjs.com) (para ler e gerar

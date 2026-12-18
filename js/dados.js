@@ -108,8 +108,20 @@ export function descreverCbo(c, tabela) {
   return eMedico(c) ? `MÉDICO (CBO ${c})` : `CBO ${c}`;
 }
 
-/** Contornos do IBGE: da pasta do site ou, se o estado não veio, do próprio IBGE. */
-export async function mapa(codigo) {
+const mapasProntos = new Map();
+
+/** Contornos do Brasil ('brasil') ou de um estado: o arquivo do site ou, para
+ *  os estados que não vêm com ele, a malha do IBGE (uma vez por visita). */
+export function mapa(codigo) {
+  if (!mapasProntos.has(codigo)) {
+    const p = contornos(codigo);
+    p.catch(() => mapasProntos.delete(codigo));
+    mapasProntos.set(codigo, p);
+  }
+  return mapasProntos.get(codigo);
+}
+
+async function contornos(codigo) {
   try {
     return await lerJson(`dados/mapas/${codigo}.json`);
   } catch (erro) {
@@ -129,16 +141,59 @@ export async function mapa(codigo) {
 // CNES (a foto do DATASUS que vai junto com o site)
 // -----------------------------------------------------------------------------
 
+let indicePromessa = null;
+
+/** {estados: {sigla: {codigo, competencia, municipios, medicos, ...}}}: os da
+ *  pasta dados/cnes e os que este navegador já trouxe do DATASUS pelo proxy
+ *  (marcados com sobDemanda; ver pf.js). */
 export function indiceCnes() {
-  return lerJson("dados/cnes/index.json").catch(() => ({ estados: {} }));
+  if (!indicePromessa) indicePromessa = lerJson("dados/cnes/index.json").catch(() => ({ estados: {} }));
+  return indicePromessa;
 }
 
 export async function estadoTemFoto(sigla) {
   return Boolean((await indiceCnes()).estados[sigla]);
 }
 
-export const resumoDoEstado = (sigla) => lerJson(`dados/cnes/${sigla}/resumo.json.gz`);
-export const cnpjsDoEstado = (sigla) => lerJson(`dados/cnes/${sigla}/cnpj.json.gz`);
+// --- estados trazidos do DATASUS pelo navegador (pf.js) ---
+const sobDemanda = new Map();          // sigla -> {carregar, pacote}
+
+/** Põe um estado baixado no índice; 'carregar' abre o pacote quando alguma
+ *  tela precisar ({resumo, municipios, cnpj}). A foto que vem com o site
+ *  tem preferência. */
+export async function registrarEstadoSobDemanda(sigla, info, carregar) {
+  const indice = await indiceCnes();
+  const atual = indice.estados[sigla];
+  if (atual && !atual.sobDemanda) return false;
+  sobDemanda.set(sigla, { carregar, pacote: null });
+  indice.estados[sigla] = { ...info, sobDemanda: true };
+  return true;
+}
+
+async function pacoteSobDemanda(sigla) {
+  const registro = sobDemanda.get(sigla);
+  if (!registro) throw new Error(`a foto de ${sigla} não está neste navegador`);
+  if (!registro.pacote) {
+    registro.pacote = registro.carregar();
+    registro.pacote.catch(() => { registro.pacote = null; });
+  }
+  return registro.pacote;
+}
+
+async function eSobDemanda(sigla) {
+  const info = (await indiceCnes()).estados[sigla];
+  return Boolean(info && info.sobDemanda);
+}
+
+export async function resumoDoEstado(sigla) {
+  if (await eSobDemanda(sigla)) return (await pacoteSobDemanda(sigla)).resumo;
+  return lerJson(`dados/cnes/${sigla}/resumo.json.gz`);
+}
+
+export async function cnpjsDoEstado(sigla) {
+  if (await eSobDemanda(sigla)) return (await pacoteSobDemanda(sigla)).cnpj;
+  return lerJson(`dados/cnes/${sigla}/cnpj.json.gz`);
+}
 
 /** Nomes das unidades (opcional: só existe depois de rodar o script com --nomes). */
 export async function nomesDasUnidades(sigla) {
@@ -151,10 +206,16 @@ export async function nomesDasUnidades(sigla) {
 export async function municipioDaFoto(codigo) {
   const sigla = SIGLAS_UF[codigo.slice(0, 2)];
   if (!(await estadoTemFoto(sigla))) return null;
+  const vazio = () => ({ codigo, sigla, pessoas: [], unidades: [], cbos: [], vinculos: [] });
   let d;
-  try { d = await lerJson(`dados/cnes/${sigla}/${codigo}.json.gz`); } catch (erro) {
-    if (erro.naoExiste) return { codigo, sigla, pessoas: [], unidades: [], cbos: [], vinculos: [] };
-    throw erro;
+  if (await eSobDemanda(sigla)) {
+    d = (await pacoteSobDemanda(sigla)).municipios[codigo];
+    if (!d) return vazio();
+  } else {
+    try { d = await lerJson(`dados/cnes/${sigla}/${codigo}.json.gz`); } catch (erro) {
+      if (erro.naoExiste) return vazio();
+      throw erro;
+    }
   }
   if (!d._pronto) {
     d._pronto = true;

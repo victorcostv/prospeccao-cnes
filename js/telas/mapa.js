@@ -7,12 +7,13 @@
 //  cidades em volta (até de estados vizinhos) e o raio pulsa no mapa.
 
 import { h, limpar, numero, norm, cmpTexto, NOME_DO_ESTADO, SIGLAS_UF, emLista, CODIGO_DA_SIGLA } from "../util.js";
-import { cartao, secao, legenda, aviso, colunas, carregando, Selecao, Deslizante } from "../ui.js";
+import { cartao, secao, legenda, aviso, colunas, carregando, Selecao, Deslizante, Progresso } from "../ui.js";
 import { medicosDoMunicipio, SITUACOES } from "../banco.js";
 import { ctx } from "../contexto.js";
 import { municipios, cidadesNoRaio, indiceCnes, resumoDoEstado, mapa as contornos, municipioDaFoto, cbo as tabelaCbo, descreverCbo, eMedico, nomesDasUnidades } from "../dados.js";
 import { aoVivo, unidadesDoMunicipio } from "../cnes.js";
 import { mapaDoBrasil, mapaDoEstado } from "../mapa.js";
+import { prepararEstado, podeBaixar } from "../pf.js";
 import { botoesDeBaixar, copiarParaWhatsapp, legendaDaBase, filtroDeGrupo, tabela } from "./comum.js";
 import { nomesNaFoto } from "./unidade.js";
 
@@ -45,9 +46,14 @@ export async function desenhar(raiz) {
     } catch {
       colBrasil.append(legenda("O mapa do Brasil não carregou agora. Escolha o estado na caixa."));
     }
-    colBrasil.append(h("div", { style: { marginTop: "12px" } }, Selecao({ rotulo: "Estado", opcoes: ESTADOS_EM_ORDEM, valor: uf, formatar: (c) => NOME_DO_ESTADO[c] + (temDados.has(c) ? "" : " (sem dados)"), placeholder: "Clique no mapa ou escolha aqui", aoMudar: escolherEstado }).el));
-    const siglas = Object.keys(indice.estados).sort();
-    colBrasil.append(legenda(`Estados com a foto do CNES no site: ${emLista(siglas)}. Os outros aparecem mais claros.`));
+    const baixa = podeBaixar();
+    colBrasil.append(h("div", { style: { marginTop: "12px" } }, Selecao({ rotulo: "Estado", opcoes: ESTADOS_EM_ORDEM, valor: uf, formatar: (c) => NOME_DO_ESTADO[c] + (temDados.has(c) ? "" : baixa ? " (vem do DATASUS)" : " (sem dados)"), placeholder: "Clique no mapa ou escolha aqui", aoMudar: escolherEstado }).el));
+    const noSite = Object.keys(indice.estados).filter((s) => !indice.estados[s].sobDemanda).sort();
+    const trazidos = Object.keys(indice.estados).filter((s) => indice.estados[s].sobDemanda).sort();
+    colBrasil.append(legenda(`Estados com a foto do CNES no site: ${emLista(noSite)}.` +
+      (trazidos.length ? ` Já trazidos do DATASUS neste navegador: ${emLista(trazidos)}.` : "") +
+      (baixa ? " Os outros, mais claros, vêm do DATASUS pelo proxy quando você clica neles (só no primeiro acesso de cada mês)."
+        : " Os outros aparecem mais claros: com o proxy do CNES ligado na engrenagem, o site os traz do DATASUS.")));
   }
 
   function escolherEstado(codigo) {
@@ -64,8 +70,24 @@ export async function desenhar(raiz) {
     if (!uf) { colEstado.append(legenda("Clique num estado no mapa do Brasil, ou escolha na caixa embaixo dele.")); return; }
     const sigla = SIGLAS_UF[uf];
     if (!temDados.has(uf)) {
-      colEstado.append(aviso("info", `${NOME_DO_ESTADO[uf]}: o site ainda não tem a foto do CNES deste estado. Ela vem do arquivo mensal do DATASUS e é gerada pelo script de atualização (ver o README do repositório).`));
-      return;
+      if (!podeBaixar()) {
+        colEstado.append(aviso("info", `${NOME_DO_ESTADO[uf]}: a foto do CNES deste estado não vem com o site.`,
+          "Com o proxy do CNES (Cloudflare) ligado na engrenagem, o site traz o arquivo do DATASUS na hora — só no primeiro acesso de cada mês."));
+        return;
+      }
+      const prog = Progresso();
+      colEstado.append(legenda(`${NOME_DO_ESTADO[uf]}: a foto do CNES deste estado não vem com o site. Trazendo do DATASUS pelo proxy (só no primeiro acesso de cada mês; depois fica guardada neste navegador).`), prog.el);
+      prog.avancar(0, "Começando...");
+      try {
+        await prepararEstado(sigla, (f, t) => { if (minha === rodada) prog.avancar(f, t); });
+      } catch (e) {
+        if (minha === rodada) limpar(colEstado).append(aviso("erro", `Não consegui trazer ${NOME_DO_ESTADO[uf]} do DATASUS (${e.message}).`, "Tente de novo daqui a pouco: o FTP do DATASUS às vezes sai do ar."));
+        return;
+      }
+      temDados.add(uf);
+      desenharBrasil();
+      if (minha !== rodada) return;
+      limpar(colEstado);
     }
     colEstado.append(carregando(`Abrindo o CNES de ${NOME_DO_ESTADO[uf]}...`));
     let resumo, feicoes;
@@ -105,7 +127,8 @@ export async function desenhar(raiz) {
     );
     if (raioAtivo) colEstado.append(legenda(resumoDoRaio(raioAtivo, cidades, uf, temDados)));
     const total = cbo ? `${numero(especialidades[cbo][1])} cadastrados como ${especialidades[cbo][0]}` : `${numero(resumo.total)} médicos`;
-    colEstado.append(legenda(`${NOME_DO_ESTADO[uf]}: ${total} no CNES, competência ${resumo.competencia} (DATASUS). Cada médico conta uma vez em cada município onde está cadastrado. Passe o mouse no mapa para ver o nome do município.`));
+    const trazido = indice.estados[sigla] && indice.estados[sigla].sobDemanda ? " Trazido do DATASUS pelo proxy e guardado neste navegador." : "";
+    colEstado.append(legenda(`${NOME_DO_ESTADO[uf]}: ${total} no CNES, competência ${resumo.competencia} (DATASUS). Cada médico conta uma vez em cada município onde está cadastrado. Passe o mouse no mapa para ver o nome do município.${trazido}`));
     if (municipio) mostrarMedicos(lista, { uf, municipio, nome: nomes[municipio], cbo, especialidade: cbo ? especialidades[cbo][0] : "", raio: raioAtivo, cidades, temDados, indice });
     else limpar(lista);
   }
@@ -130,7 +153,7 @@ function resumoDoRaio(raio, cidades, uf, temDados) {
     const estados = [...new Set(fora)];
     texto += ` (${fora.length} em ${emLista(estados.map((u) => SIGLAS_UF[u]))}, fora deste mapa)`;
     const semFoto = estados.filter((u) => !temDados.has(u));
-    if (semFoto.length) texto += `. ${emLista(semFoto.map((u) => SIGLAS_UF[u]))} ainda não tem a foto do CNES no site: as cidades de lá ficam fora da lista`;
+    if (semFoto.length) texto += `. ${emLista(semFoto.map((u) => SIGLAS_UF[u]))} ainda não ${semFoto.length > 1 ? "estão" : "está"} neste navegador: as cidades de lá ficam fora da lista` + (podeBaixar() ? " (abra o estado no mapa uma vez para trazê-lo do DATASUS)" : "");
   }
   return texto + ".";
 }
