@@ -10,7 +10,7 @@ computador ou celular, sem instalar nada e sem depender de um computador ligado.
 
 | Tela | O que faz | De onde vêm os dados |
 |---|---|---|
-| Base de dados | Quem chamar para a vaga (mesma ordem do `banco.ranking`) e quem trabalha na unidade | Banco da PRC (criptografado) + CNES |
+| Base de dados | Quem chamar para a vaga (mesma ordem do `banco.ranking`) | Banco da PRC (criptografado) |
 | CNES por cidade | Quem está nas unidades das cidades escolhidas, por profissional ou por vínculo | Foto do CNES (ou CNES ao vivo, com o proxy) |
 | CNES por unidade | Quem está cadastrado numa unidade | Foto do CNES (ou ao vivo) |
 | Buscar unidades | As unidades de cada cidade, com busca por palavras | Foto do CNES (ou ao vivo) |

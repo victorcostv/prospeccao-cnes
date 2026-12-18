@@ -21,6 +21,7 @@ export function botoesDeBaixar(nomeBase, { excel, csv, rotuloExcel = "Baixar Exc
     catch (e) { alertaNaPagina(bExcel, e.message); }
     finally { bExcel.disabled = false; bExcel.textContent = original; }
   });
+  if (!csv) return h("div", { class: "botoes" }, bExcel);
   const bCsv = botao(rotuloCsv, { aoClicar: () => { const [linhas, colunas] = csv(); baixarCsv(`${nomeBase}.csv`, linhas, colunas); } });
   return h("div", { class: "botoes dois" }, bExcel, bCsv);
 }

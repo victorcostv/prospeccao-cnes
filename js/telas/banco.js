@@ -1,22 +1,17 @@
 // =============================================================================
 //  TELA DO BANCO DE DADOS (PRC) — quem já fez plantão com a gente
 // =============================================================================
-//  Igual à seção 11 do app.py: "Quem chamar para a vaga" (banco.ranking) e
-//  "Quem trabalha na unidade" (nosso sistema + CNES), mais a área de
-//  atualização das planilhas, que aqui fica no fim da tela.
+//  Igual à seção 11 do app.py: "Quem chamar para a vaga" (banco.ranking),
+//  mais a área de atualização das planilhas, que aqui fica no fim da tela.
 
-import { h, limpar, cmpTexto, numero, norm, brDoDia, DIAS, TURNOS, agoraTexto, SIGLAS_UF, baixarArquivo } from "../util.js";
-import { cartao, secao, legenda, aviso, colunas, expansor, botao, carregando, Selecao, MultiSelecao, Caixa, Texto, Segmentado } from "../ui.js";
-import {
-  ranking, FAIXAS, KM_PERTO, KM_REGIAO, equipeDaUnidade, ONDE_APARECE, localizacao,
-  unidadesParecidas, sugestaoNoCnes, unidadesPorEquipe, sugestaoPorEquipe, interpretarPlantoes, interpretarCadastro,
-} from "../banco.js";
+import { h, limpar, cmpTexto, numero, norm, brDoDia, DIAS, TURNOS, agoraTexto, baixarArquivo } from "../util.js";
+import { cartao, secao, legenda, aviso, colunas, expansor, botao, carregando, Selecao, Caixa, Texto } from "../ui.js";
+import { ranking, FAIXAS, KM_PERTO, KM_REGIAO, localizacao, interpretarPlantoes, interpretarCadastro } from "../banco.js";
 import { ctx } from "../contexto.js";
-import { codigoDoMunicipio, municipios, estadoTemFoto, prefs } from "../dados.js";
-import { aoVivo, unidadesDoMunicipio, profissionaisDaUnidade, rotuloDaUnidade } from "../cnes.js";
+import { municipios, prefs } from "../dados.js";
 import { abrirComASenha, pacotePrc, cifrarBanco, publicarNoGithub, aplicarPacoteNovo, repositorioDoSite } from "../acesso.js";
 import { lerPlanilha } from "../planilha.js";
-import { botoesDeBaixar, copiarParaWhatsapp, legendaDaBase, filtroDeGrupo, tabela } from "./comum.js";
+import { botoesDeBaixar, copiarParaWhatsapp, legendaDaBase, tabela } from "./comum.js";
 
 const JANELAS = { "Em todo o histórico": null, "Nos últimos 6 meses": 183, "Nos últimos 60 dias": 60 };
 const FRASES_FAIXA = {
@@ -27,10 +22,7 @@ const FRASES_FAIXA = {
   [FAIXAS[5]]: "em outras unidades",
   [FAIXAS[6]]: "sem distância calculada",
 };
-const FRASES_ONDE = { [ONDE_APARECE[0]]: "estão nos dois", [ONDE_APARECE[1]]: "só no nosso sistema", [ONDE_APARECE[2]]: "só no CNES" };
-const VISOES = ["Quem chamar para a vaga", "Quem trabalha na unidade"];
-
-export const subtitulo = "Quem já fez plantão com a PRC, na ordem de quem chamar para uma vaga: primeiro quem atua na própria unidade, depois quem atua perto dela. E a lista pronta para colar no WhatsApp. Também mostra quem trabalha em cada unidade, pelo nosso sistema e pelo CNES.";
+export const subtitulo = "Quem chamar para a vaga, entre quem já fez plantão com a PRC: primeiro quem atua na unidade, depois quem atua perto dela.";
 
 export async function desenhar(raiz) {
   limpar(raiz);
@@ -41,16 +33,8 @@ export async function desenhar(raiz) {
     return;
   }
   const corpo = h("div");
-  const visao = Segmentado({
-    opcoes: VISOES, valor: ctx.lembrar("banco_visao", VISOES[0]), rotulo: "O que você quer ver?",
-    aoMudar: (v) => { ctx.guardar("banco_visao", v); mostrar(); },
-  });
-  raiz.append(visao.el, corpo, areaDeImportacao());
-  function mostrar() {
-    limpar(corpo);
-    if (visao.valor === VISOES[0]) telaVaga(corpo); else telaEquipe(corpo);
-  }
-  mostrar();
+  raiz.append(corpo, areaDeImportacao());
+  telaVaga(corpo);
 }
 
 // -----------------------------------------------------------------------------
@@ -150,146 +134,12 @@ function cartaoDoRanking(lista, cols, resumo, funcao) {
     if (!resumo.unidadeLocalizada) c.append(aviso("info", "A unidade da vaga ainda não tem localização, então a lista não separa por distância. Ela se localiza na área de atualização do banco, no fim desta tela."));
     if (resumo.fixosEscondidos) c.append(legenda(`${numero(resumo.fixosEscondidos)} profissional(is) fixo(s) em outra unidade nesse dia e turno ficaram de fora.`));
     c.append(tabela(lista, cols), legenda(`${numero(resumo.comTelefone)} de ${numero(lista.length)} com telefone no cadastro. Clique no título de uma coluna para ordenar.`));
-    c.append(botoesDeBaixar("banco_prc", { excel: () => [["Quem chamar", lista, cols]], csv: () => [lista, cols] }));
+    c.append(botoesDeBaixar("banco_prc", { excel: () => [["Quem chamar", lista, cols]] }));
     c.append(copiarParaWhatsapp(lista));
   }
   const base = legendaDaBase();
   if (base) c.append(base);
   return c;
-}
-
-// -----------------------------------------------------------------------------
-// Quem trabalha na unidade: nosso sistema + CNES
-// -----------------------------------------------------------------------------
-
-function telaEquipe(raiz) {
-  const banco = ctx.banco;
-  const unidades = [...new Set(banco.plantoes.map((p) => p.unidade))].sort(cmpTexto);
-  const e = {
-    unidade: unidades.includes(ctx.lembrar("banco_unidade")) ? ctx.lembrar("banco_unidade") : unidades[0],
-    janela: ctx.lembrar("banco_equipe_janela", "Em todo o histórico"),
-    soMedicos: ctx.lembrar("banco_equipe_medicos", true),
-    noCnes: [],
-  };
-  const caixaCnes = h("div");
-  const resultado = h("div");
-  raiz.append(cartao(
-    ...secao("A unidade", "Quem trabalha nela pelo nosso sistema (quem fez plantão) e pelo CNES (quem está cadastrado lá)."),
-    Selecao({ rotulo: "Unidade", opcoes: unidades, valor: e.unidade, aoMudar: (v) => { e.unidade = v; ctx.guardar("banco_unidade", v); escolherNoCnes(); } }).el,
-    caixaCnes,
-    expansor("Ajustes da busca", [
-      Selecao({ rotulo: "Considerar quem fez plantão", opcoes: Object.keys(JANELAS), valor: e.janela, aoMudar: (v) => { e.janela = v; ctx.guardar("banco_equipe_janela", v); atualizar(); } }).el,
-      Caixa({ rotulo: "Só médicos", valor: e.soMedicos, ajuda: "O CNES traz a equipe toda: enfermagem, administrativo, limpeza...", aoMudar: (v) => { e.soMedicos = v; ctx.guardar("banco_equipe_medicos", v); atualizar(); } }).el,
-    ]),
-  ), resultado);
-
-  let rodada = 0;
-  async function escolherNoCnes() {
-    const minha = ++rodada;
-    limpar(caixaCnes).append(carregando("Procurando a unidade no CNES..."));
-    const cidade = localizacao(e.unidade, banco)[2];
-    const codigo = cidade ? await codigoDoMunicipio(cidade) : null;
-    const guardadas = ctx.ligacoes()[norm(e.unidade)];
-    let candidatos = [], notas = new Map(), sugestao = null, falhou = false, semFoto = false;
-    if (codigo) {
-      try {
-        if (aoVivo()) {
-          const lista = await unidadesDoMunicipio(codigo);
-          const parecidas = unidadesParecidas(e.unidade, cidade, lista);
-          candidatos = parecidas.map(([, est]) => est);
-          sugestao = sugestaoNoCnes(parecidas);
-        } else if (await estadoTemFoto(SIGLAS_UF[codigo.slice(0, 2)])) {
-          const lista = await unidadesDoMunicipio(codigo);
-          const porEquipe = unidadesPorEquipe(banco, e.unidade, lista);
-          for (const n of porEquipe.notas) notas.set(n.e.id, n);
-          const resto = lista.filter((x) => !notas.has(x.id)).sort((a, b) => b._medicos - a._medicos);
-          candidatos = [...porEquipe.notas.map((n) => n.e), ...resto];
-          sugestao = sugestaoPorEquipe(porEquipe);
-          e.nossos = porEquipe.nossos;
-        } else semFoto = true;
-      } catch { falhou = true; }
-    }
-    if (minha !== rodada) return;
-    const rotulo = (est) => {
-      const n = notas.get(est.id);
-      const base = rotuloDaUnidade(est);
-      if (!est._foto) return base;
-      const partes = [base];
-      if (n) partes.push(`${numero(n.emComum)} dos nossos ${numero(e.nossos)}`);
-      partes.push(`${numero(est._medicos)} médico(s) no CNES`);
-      return partes.join(" · ");
-    };
-    const porId = new Map();
-    for (const est of [...(guardadas || []), ...candidatos]) if (!porId.has(est.id)) porId.set(est.id, est);
-    const marcadas = guardadas ? guardadas.map((g) => g.id) : sugestao ? [sugestao.id] : [];
-    const campo = MultiSelecao({
-      rotulo: "Unidade no CNES", opcoes: [...porId.keys()], valor: marcadas,
-      formatar: (id) => { const est = porId.get(id); return est ? rotulo(est) : id; },
-      placeholder: "Escolha na lista. Digite para filtrar.",
-      ajuda: aoVivo()
-        ? "As unidades do CNES na cidade, da mais parecida com a nossa para a menos. Dá para marcar mais de uma (por exemplo, as ESF da cidade). A escolha fica guardada neste computador."
-        : "Sem o nome das unidades, a mais provável vem primeiro pela equipe: quantos dos nossos plantonistas estão cadastrados nela. Dá para marcar mais de uma. A escolha fica guardada neste computador.",
-      aoMudar: (ids) => {
-        const escolhidas = ids.map((id) => porId.get(id)).filter(Boolean).map((x) => ({ id: x.id, cnes: x.cnes, nome: x.noFantasia || x.nome || "" }));
-        ctx.salvarLigacao(e.unidade, escolhidas);
-        e.noCnes = escolhidas;
-        atualizar();
-      },
-    });
-    limpar(caixaCnes).append(campo.el);
-    if (falhou) caixaCnes.append(aviso("alerta", "O CNES não respondeu agora, então não deu para listar as unidades da cidade. Tente de novo em instantes."));
-    else if (!codigo) caixaCnes.append(legenda("Não achei a cidade desta unidade para procurá-la no CNES. A cidade se corrige na área de atualização do banco, no fim da tela."));
-    else if (semFoto) caixaCnes.append(legenda(`O site ainda não tem o CNES de ${SIGLAS_UF[codigo.slice(0, 2)]} (a foto do DATASUS que vai junto). Com o proxy do CNES nas configurações, a busca é feita ao vivo.`));
-    else if (!guardadas && !marcadas.length) caixaCnes.append(legenda("Nenhuma unidade do CNES ficou parecida o bastante para vir marcada sozinha. Escolha na lista: as mais prováveis estão no topo."));
-    else if (!guardadas && !aoVivo()) caixaCnes.append(legenda("Veio marcada pela equipe em comum. Confira pela ficha do CNES se for a primeira vez."));
-    e.noCnes = marcadas.map((id) => porId.get(id)).filter(Boolean).map((x) => ({ id: x.id, cnes: x.cnes, nome: x.noFantasia || x.nome || "" }));
-    atualizar();
-  }
-
-  let rodadaResultado = 0;
-  async function atualizar() {
-    const minha = ++rodadaResultado;
-    limpar(resultado).append(cartao(carregando("Montando a lista...")));
-    const linhas = [], falhas = [];
-    for (const est of e.noCnes) {
-      try {
-        const profissionais = await profissionaisDaUnidade(est.id);
-        const nome = est.nome || `CNES ${est.cnes}`;
-        for (const p of profissionais) linhas.push({ nome: p.nome, cbo: p.cbo, ocupacao: p.ocupacao, estabelecimento: nome });
-      } catch { falhas.push(est.nome || `CNES ${est.cnes}`); }
-    }
-    if (minha !== rodadaResultado) return;
-    const { lista, colunas: cols, resumo } = equipeDaUnidade(banco, e.unidade, linhas, { soMedicos: e.soMedicos, janelaDias: JANELAS[e.janela] });
-    const c = cartao();
-    if (!lista.length) c.append(...secao("Quem trabalha na unidade", "Ninguém com esses filtros, nem no nosso sistema nem no CNES."));
-    else {
-      const partes = Object.entries(FRASES_ONDE).filter(([o]) => resumo.porOnde[o]).map(([o, frase]) => `${numero(resumo.porOnde[o])} ${frase}`);
-      c.append(...secao("Quem trabalha na unidade", `${numero(resumo.total)} pessoa(s): ${partes.join("; ")}.`));
-    }
-    for (const nome of falhas) c.append(aviso("alerta", `O CNES não respondeu para ${nome}. A lista saiu sem essa unidade; tente de novo em instantes.`));
-    if (!e.noCnes.length) c.append(legenda("Sem unidade do CNES escolhida, a lista mostra só o nosso sistema."));
-    if (lista.length) {
-      const corpo = h("div");
-      let mostrar = "Todos";
-      const filtro = filtroDeGrupo(ONDE_APARECE, resumo.porOnde, resumo.total, (v) => { mostrar = v; desenharTabela(); });
-      if (filtro) c.append(filtro.el);
-      c.append(corpo);
-      const desenharTabela = () => {
-        const visivel = mostrar === "Todos" ? lista : lista.filter((l) => l["Onde aparece"] === mostrar);
-        limpar(corpo).append(
-          tabela(visivel, cols),
-          legenda(`${numero(visivel.filter((l) => l._telefone).length)} de ${numero(visivel.length)} com telefone no cadastro. O telefone vem do nosso cadastro, pelo nome, também para quem só aparece no CNES.`),
-          botoesDeBaixar("quem_trabalha_na_unidade", { excel: () => [["Quem trabalha", visivel, cols]], csv: () => [visivel, cols] }),
-          copiarParaWhatsapp(visivel),
-        );
-      };
-      desenharTabela();
-    }
-    const base = legendaDaBase(aoVivo() ? "O CNES é a foto mais recente do cadastro público." : "CNES: foto mensal do DATASUS que vai com o site.");
-    if (base) c.append(base);
-    limpar(resultado).append(c);
-  }
-  escolherNoCnes();
 }
 
 // -----------------------------------------------------------------------------
