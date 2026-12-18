@@ -201,7 +201,7 @@ export async function mostrarUnidade(raiz, est, soMedicos, nomePrc = "") {
   contato.append(h("a", { href: URL_FICHA_CNES(est.id), target: "_blank", rel: "noopener noreferrer" }, "ficha no CNES"));
   if (!vivo) contato.append(" (nome, endereço e telefone da unidade)");
   c.append(contato);
-  if (!ctx.banco) c.append(legenda("O banco da PRC está fechado: a lista sai sem telefone e sem plantões. Abra com a senha na tela Banco de dados."));
+  if (!ctx.banco) c.append(legenda("O banco da PRC está fechado: a lista sai sem telefone e sem plantões. Abra com a senha na tela Base de dados."));
   if (!lista.length) c.append(aviso("info", `O CNES não tem ${soMedicos ? "médico" : "ninguém"} cadastrado nesta unidade.`));
   else {
     let mostrar = "Todos", escolhidas = [];

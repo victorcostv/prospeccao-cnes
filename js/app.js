@@ -19,12 +19,12 @@ import * as telaUnidade from "./telas/unidade.js";
 import * as telaPncp from "./telas/pncp.js";
 
 const MODOS = [
-  ["banco", "Banco de dados (PRC)", telaBanco],
+  ["banco", "Base de dados", telaBanco],
+  ["cidade", "CNES por cidade", telaCidade],
+  ["unidade", "CNES por unidade", telaUnidade],
+  ["unidades", "Buscar unidades", telaUnidades],
   ["mapa", "Mapa", telaMapa],
-  ["cidade", "Profissionais por cidade", telaCidade],
-  ["unidades", "Unidades por cidade", telaUnidades],
-  ["unidade", "Profissionais por unidade", telaUnidade],
-  ["pncp", "Credenciados (PNCP)", telaPncp],
+  ["pncp", "Credenciados PNCP", telaPncp],
 ];
 const PORCHAVE = Object.fromEntries(MODOS.map((m) => [m[0], m]));
 
@@ -59,7 +59,7 @@ function atualizarStatus() {
   limpar(elStatus);
   const aberto = Boolean(ctx.banco);
   elStatus.append(h("span", { class: `ponto ${aberto ? "verde" : ""}` }), aberto ? "Banco da PRC aberto" : "Banco da PRC fechado");
-  elStatus.title = aberto ? "Os telefones e plantões da PRC estão aparecendo nas listas." : "Abra com a senha na tela Banco de dados.";
+  elStatus.title = aberto ? "Os telefones e plantões da PRC estão aparecendo nas listas." : "Abra com a senha na tela Base de dados.";
 }
 
 // --- configurações -------------------------------------------------------------
@@ -106,7 +106,7 @@ function abrirConfiguracoes() {
       proxy.el, h("div", { class: "botoes" }, testar, tirarProxy), recadoProxy),
     h("div", { class: "dialogo-bloco" },
       h("p", { class: "secao" }, "Banco da PRC"),
-      h("p", { class: "secao-desc" }, ctx.banco ? `Aberto neste navegador. ${ctx.banco.publicadoEm ? `Publicado em ${ctx.banco.publicadoEm}.` : ""}` : "Fechado. Ele abre com a senha, na tela Banco de dados."),
+      h("p", { class: "secao-desc" }, ctx.banco ? `Aberto neste navegador. ${ctx.banco.publicadoEm ? `Publicado em ${ctx.banco.publicadoEm}.` : ""}` : "Fechado. Ele abre com a senha, na tela Base de dados."),
       ctx.banco ? h("div", { class: "botoes" }, esquecer) : null, recadoBanco),
     h("div", { class: "dialogo-bloco" },
       h("p", { class: "secao" }, "Publicar o banco no site"),

@@ -10,12 +10,12 @@ computador ou celular, sem instalar nada e sem depender de um computador ligado.
 
 | Tela | O que faz | De onde vêm os dados |
 |---|---|---|
-| Banco de dados (PRC) | Quem chamar para a vaga (mesma ordem do `banco.ranking`) e quem trabalha na unidade | Banco da PRC (criptografado) + CNES |
+| Base de dados | Quem chamar para a vaga (mesma ordem do `banco.ranking`) e quem trabalha na unidade | Banco da PRC (criptografado) + CNES |
+| CNES por cidade | Quem está nas unidades das cidades escolhidas, por profissional ou por vínculo | Foto do CNES (ou CNES ao vivo, com o proxy) |
+| CNES por unidade | Quem está cadastrado numa unidade | Foto do CNES (ou ao vivo) |
+| Buscar unidades | As unidades de cada cidade, com busca por palavras | Foto do CNES (ou ao vivo) |
 | Mapa | Médicos por estado e município, com o raio que pulsa como radar | Foto mensal do CNES (DATASUS) + contornos do IBGE |
-| Profissionais por cidade | Quem está nas unidades das cidades escolhidas, por profissional ou por vínculo | Foto do CNES (ou CNES ao vivo, com o proxy) |
-| Unidades por cidade | As unidades de cada cidade, com busca por palavras | Foto do CNES (ou ao vivo) |
-| Profissionais por unidade | Quem está cadastrado numa unidade | Foto do CNES (ou ao vivo) |
-| Credenciados (PNCP) | Empresas e médicos credenciados por prefeituras | PNCP e Receita (BrasilAPI), ao vivo, + foto do CNES |
+| Credenciados PNCP | Empresas e médicos credenciados por prefeituras | PNCP e Receita (BrasilAPI), ao vivo, + foto do CNES |
 
 A lógica é a mesma do Python, linha por linha (`js/banco.js` é a tradução do
 `banco.py`, `js/pncp.js` do `pncp.py`, `js/mapa.js` do `mapa.py`). O ranking de
